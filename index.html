@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kill the Cheetah</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: 'Arial', sans-serif;
+        }
+
+        .game-container {
+            text-align: center;
+        }
+
+        h1 {
+            color: white;
+            margin-bottom: 20px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        canvas {
+            border: 3px solid white;
+            background: linear-gradient(180deg, #87ceeb 0%, #e0f6ff 100%);
+            display: block;
+            box-shadow: 0 8px 16px rgba(0, 0, 0, 0.3);
+            cursor: none;
+        }
+
+        .controls {
+            color: white;
+            margin-top: 20px;
+            font-size: 16px;
+            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+        }
+
+        .stats {
+            color: white;
+            margin-top: 15px;
+            font-size: 14px;
+            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+        }
+
+        .score {
+            font-size: 18px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>⚽ Kill the Cheetah</h1>
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        <div class="controls">
+            <p>Use ARROW KEYS or WASD to move the ball</p>
+            <p>Press SPACE to stop the ball</p>
+        </div>
+        <div class="stats">
+            <p class="score">Score: <span id="score">0</span></p>
+            <p>Collect the cheetahs to increase your score!</p>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Game objects
+        const ball = {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            radius: 15,
+            velocityX: 0,
+            velocityY: 0,
+            speed: 2.5,
+            friction: 0.98,
+            maxSpeed: 10
+        };
+
+        const stars = [];
+        let score = 0;
+        let gameWon = false;
+        
+        // Load cheetah image
+        const cheetahImage = new Image();
+        cheetahImage.src = 'cheeta.jpg';
+        let cheetahImageLoaded = false;
+        cheetahImage.onload = () => { cheetahImageLoaded = true; };
+        cheetahImage.onerror = () => { cheetahImageLoaded = false; };
+
+        // Load head image
+        const headImage = new Image();
+        // Use the kim.jpg image from the same folder
+        headImage.src = 'kim.jpg';
+        let headImageLoaded = false;
+        headImage.onload = () => { headImageLoaded = true; };
+        headImage.onerror = () => { headImageLoaded = false; };
+
+        // Load ice cream image for winning
+        const iceCreamImage = new Image();
+        iceCreamImage.src = 'https://images.unsplash.com/photo-1563805042-7684c019e16f?w=300&h=300&fit=crop';
+        let iceCreamImageLoaded = false;
+        iceCreamImage.onload = () => { iceCreamImageLoaded = true; };
+        iceCreamImage.onerror = () => { iceCreamImageLoaded = false; };
+
+        // Keyboard input
+        const keys = {};
+
+        window.addEventListener('keydown', (e) => {
+            keys[e.key.toUpperCase()] = true;
+            if (e.key === ' ') {
+                if (gameWon) {
+                    // Restart game
+                    gameWon = false;
+                    score = 0;
+                    document.getElementById('score').textContent = score;
+                    ball.x = canvas.width / 2;
+                    ball.y = canvas.height / 2;
+                    ball.velocityX = 0;
+                    ball.velocityY = 0;
+                    stars.length = 0;
+                    for (let i = 0; i < 5; i++) {
+                        createStar();
+                    }
+                } else {
+                    ball.velocityX = 0;
+                    ball.velocityY = 0;
+                }
+                e.preventDefault();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.key.toUpperCase()] = false;
+        });
+
+        // Create stars
+        function createStar() {
+            const star = {
+                x: Math.random() * (canvas.width - 40) + 20,
+                y: Math.random() * (canvas.height - 40) + 20,
+                radius: 10,
+                collected: false,
+                velocityX: (Math.random() - 0.5) * 4,
+                velocityY: (Math.random() - 0.5) * 4,
+                speed: 2
+            };
+            stars.push(star);
+        }
+
+        // Create initial stars
+        for (let i = 0; i < 5; i++) {
+            createStar();
+        }
+
+        // Update game state
+        function update() {
+            // Handle input
+            if (keys['ARROWUP'] || keys['W']) {
+                ball.velocityY -= ball.speed;
+            }
+            if (keys['ARROWDOWN'] || keys['S']) {
+                ball.velocityY += ball.speed;
+            }
+            if (keys['ARROWLEFT'] || keys['A']) {
+                ball.velocityX -= ball.speed;
+            }
+            if (keys['ARROWRIGHT'] || keys['D']) {
+                ball.velocityX += ball.speed;
+            }
+
+            // Apply friction
+            ball.velocityX *= ball.friction;
+            ball.velocityY *= ball.friction;
+
+            // Limit speed
+            const currentSpeed = Math.sqrt(ball.velocityX ** 2 + ball.velocityY ** 2);
+            if (currentSpeed > ball.maxSpeed) {
+                ball.velocityX = (ball.velocityX / currentSpeed) * ball.maxSpeed;
+                ball.velocityY = (ball.velocityY / currentSpeed) * ball.maxSpeed;
+            }
+
+            // Update position
+            ball.x += ball.velocityX;
+            ball.y += ball.velocityY;
+
+            // Boundary collision
+            if (ball.x - ball.radius < 0) {
+                ball.x = ball.radius;
+                ball.velocityX *= -0.8;
+            }
+            if (ball.x + ball.radius > canvas.width) {
+                ball.x = canvas.width - ball.radius;
+                ball.velocityX *= -0.8;
+            }
+            if (ball.y - ball.radius < 0) {
+                ball.y = ball.radius;
+                ball.velocityY *= -0.8;
+            }
+            if (ball.y + ball.radius > canvas.height) {
+                ball.y = canvas.height - ball.radius;
+                ball.velocityY *= -0.8;
+            }
+
+            // Update stars
+            stars.forEach(star => {
+                star.x += star.velocityX;
+                star.y += star.velocityY;
+
+                // Star boundary collision
+                if (star.x - star.radius < 0) {
+                    star.x = star.radius;
+                    star.velocityX *= -1;
+                }
+                if (star.x + star.radius > canvas.width) {
+                    star.x = canvas.width - star.radius;
+                    star.velocityX *= -1;
+                }
+                if (star.y - star.radius < 0) {
+                    star.y = star.radius;
+                    star.velocityY *= -1;
+                }
+                if (star.y + star.radius > canvas.height) {
+                    star.y = canvas.height - star.radius;
+                    star.velocityY *= -1;
+                }
+            });
+
+            // Check star collision
+            stars.forEach((star, index) => {
+                const distance = Math.sqrt(
+                    (ball.x - star.x) ** 2 + (ball.y - star.y) ** 2
+                );
+                if (distance < ball.radius + star.radius) {
+                    stars.splice(index, 1);
+                    score += 10;
+                    document.getElementById('score').textContent = score;
+                    if (score >= 100) {
+                        gameWon = true;
+                    }
+                    createStar();
+                }
+            });
+        }
+
+        // Draw functions
+        function drawBall() {
+            // Man shadow
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+            ctx.beginPath();
+            ctx.ellipse(ball.x, ball.y + 35, 20, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Head - with image or fallback
+            if (headImageLoaded && headImage.complete) {
+                ctx.save();
+                // Create circular clip for head
+                ctx.beginPath();
+                ctx.arc(ball.x, ball.y - 15, 25, 0, Math.PI * 2);
+                ctx.clip();
+                ctx.drawImage(headImage, ball.x - 25, ball.y - 40, 50, 50);
+                ctx.restore();
+                
+                // Head border
+                ctx.strokeStyle = '#333';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(ball.x, ball.y - 15, 25, 0, Math.PI * 2);
+                ctx.stroke();
+            } else {
+                // Fallback - simple head
+                ctx.fillStyle = '#FDBCB4';
+                ctx.beginPath();
+                ctx.arc(ball.x, ball.y - 15, 25, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#333';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // Eyes (fallback only)
+                ctx.fillStyle = '#333';
+                ctx.beginPath();
+                ctx.arc(ball.x - 5, ball.y - 18, 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(ball.x + 5, ball.y - 18, 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Mouth (fallback only)
+                ctx.strokeStyle = '#333';
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.arc(ball.x, ball.y - 12, 4, 0, Math.PI);
+                ctx.stroke();
+            }
+
+            // Body
+            ctx.strokeStyle = '#4169E1';
+            ctx.lineWidth = 8;
+            ctx.beginPath();
+            ctx.moveTo(ball.x, ball.y);
+            ctx.lineTo(ball.x, ball.y + 18);
+            ctx.stroke();
+
+            // Left arm
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.moveTo(ball.x, ball.y + 3);
+            ctx.lineTo(ball.x - 15, ball.y + 8);
+            ctx.stroke();
+
+            // Right arm
+            ctx.beginPath();
+            ctx.moveTo(ball.x, ball.y + 3);
+            ctx.lineTo(ball.x + 15, ball.y + 8);
+            ctx.stroke();
+
+            // Left leg
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.moveTo(ball.x, ball.y + 18);
+            ctx.lineTo(ball.x - 8, ball.y + 32);
+            ctx.stroke();
+
+            // Right leg
+            ctx.beginPath();
+            ctx.moveTo(ball.x, ball.y + 18);
+            ctx.lineTo(ball.x + 8, ball.y + 32);
+            ctx.stroke();
+
+            // Sword blade
+            ctx.strokeStyle = '#C0C0C0';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(ball.x + 15, ball.y + 8);
+            ctx.lineTo(ball.x + 20, ball.y - 20);
+            ctx.stroke();
+
+            // Sword edge highlight
+            ctx.strokeStyle = '#E8E8E8';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(ball.x + 16, ball.y + 8);
+            ctx.lineTo(ball.x + 21, ball.y - 20);
+            ctx.stroke();
+
+            // Sword handle
+            ctx.fillStyle = '#8B4513';
+            ctx.fillRect(ball.x + 14, ball.y + 8, 4, 8);
+
+            // Sword guard (crosspiece)
+            ctx.fillStyle = '#FFD700';
+            ctx.fillRect(ball.x + 12, ball.y + 15, 8, 3);
+
+            // Sword pommel
+            ctx.fillStyle = '#FFD700';
+            ctx.beginPath();
+            ctx.arc(ball.x + 16, ball.y + 18, 3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawStars() {
+            stars.forEach(star => {
+                // Draw cheetah image or fallback
+                if (cheetahImageLoaded && cheetahImage.complete) {
+                    ctx.save();
+                    ctx.globalAlpha = 1;
+                    ctx.drawImage(cheetahImage, star.x - 18, star.y - 18, 36, 36);
+                    ctx.restore();
+                } else {
+                    // Fallback: draw simple cheetah shape
+                    ctx.fillStyle = '#E8B96F';
+                    ctx.beginPath();
+                    ctx.ellipse(star.x, star.y, 12, 8, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(star.x + 8, star.y - 2, 8, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = '#000';
+                    ctx.beginPath();
+                    ctx.arc(star.x + 12, star.y - 4, 1.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+        }
+
+        function drawWinningPage() {
+            // Dark overlay
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Display ice cream image
+            if (iceCreamImageLoaded && iceCreamImage.complete) {
+                ctx.drawImage(iceCreamImage, canvas.width / 2 - 100, canvas.height / 2 - 150, 200, 200);
+            } else {
+                // Fallback text if image doesn't load
+                ctx.fillStyle = '#FFD700';
+                ctx.font = 'bold 60px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('🍦', canvas.width / 2, canvas.height / 2 - 50);
+            }
+
+            // Winning text
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = 'bold 50px Arial';
+            ctx.textAlign = 'center';
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetX = 2;
+            ctx.shadowOffsetY = 2;
+            ctx.fillText('YOU WIN!', canvas.width / 2, canvas.height / 2 + 100);
+
+            ctx.font = 'bold 30px Arial';
+            ctx.fillText('Final Score: ' + score, canvas.width / 2, canvas.height / 2 + 150);
+
+            ctx.font = '20px Arial';
+            ctx.fillText('Press SPACE to play again', canvas.width / 2, canvas.height / 2 + 200);
+        }
+
+        // Game loop
+        function gameLoop() {
+            // Clear canvas
+            ctx.fillStyle = 'rgba(135, 206, 235, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            if (!gameWon) {
+                update();
+                drawStars();
+                drawBall();
+            } else {
+                drawWinningPage();
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Start game
+        gameLoop();
+    </script>
+</body>
+</html>
