@@ -63,8 +63,9 @@
         <h1>⚽ Kill the Cheetah</h1>
         <canvas id="gameCanvas" width="800" height="600"></canvas>
         <div class="controls">
-            <p>Use ARROW KEYS or WASD to move the ball</p>
-            <p>Press SPACE to stop the ball</p>
+            <p>Use ARROW KEYS or WASD to move your character</p>
+            <p>Touch a volcano and the run resets. Cheetahs touching a volcano give +10. Win: volcanoes come alive!</p>
+            <p>Press SPACE to stop (or restart after a win).</p>
         </div>
         <div class="stats">
             <p class="score">Score: <span id="score">0</span></p>
@@ -76,10 +77,238 @@
         const canvas = document.getElementById('gameCanvas');
         const ctx = canvas.getContext('2d');
 
-        // Game objects
+        const stars = [];
+        let score = 0;
+        let gameWon = false;
+
+        // Full-canvas bush maze (800×600): walls block cheetahs only; player walks through bushes.
+        // Cheetahs spawn and stay inside floor cells (`.`); outer ring is solid wall.
+        const MAZE_CELL = 40;
+        const MAZE_OX = 0;
+        const MAZE_OY = 0;
+        const MAZE_GRID = [
+            'MMMMMMMMMMMMMMMMMMMM',
+            'M..................M',
+            'M.MMMMMMMMMMMMMMMM.M',
+            'M.M................M',
+            'M.M.MMMMMMMMMMMMMM.M',
+            'M.M.M..............M',
+            'M.M.M.MMMMMMMMMMM..M',
+            'M.M.M.M..........M.M',
+            'M.M.M.M.MMMMMMMM.M.M',
+            'M.M.M.M.M......M.M.M',
+            'M.M.M.M.M.MMMM.M.M.M',
+            'M.M.M.M.M.M..M.M.M.M',
+            'M.M.M.M.M.M..M...M.M',
+            'M.M.M.M.M.MMMMMMMM.M',
+            'MMMMMMMMMMMMMMMMMMMM',
+        ];
+
+        const bushRects = [];
+        const floorRects = [];
+        const walkableCenters = [];
+
+        (function buildMazeGeometry() {
+            const rows = MAZE_GRID.length;
+            const cols = MAZE_GRID[0].length;
+            for (let r = 0; r < rows; r++) {
+                let c = 0;
+                while (c < cols) {
+                    const ch = MAZE_GRID[r][c];
+                    if (ch !== 'M' && ch !== '.') {
+                        c++;
+                        continue;
+                    }
+                    let w = 1;
+                    while (c + w < cols && MAZE_GRID[r][c + w] === ch) w++;
+                    const rect = {
+                        x: MAZE_OX + c * MAZE_CELL,
+                        y: MAZE_OY + r * MAZE_CELL,
+                        w: w * MAZE_CELL,
+                        h: MAZE_CELL,
+                    };
+                    if (ch === 'M') {
+                        bushRects.push(rect);
+                    } else {
+                        floorRects.push(rect);
+                        for (let k = 0; k < w; k++) {
+                            const col = c + k;
+                            walkableCenters.push({
+                                x: MAZE_OX + col * MAZE_CELL + MAZE_CELL / 2,
+                                y: MAZE_OY + r * MAZE_CELL + MAZE_CELL / 2,
+                            });
+                        }
+                    }
+                    c += w;
+                }
+            }
+        })();
+
+        const volcanoes = [];
+        const VOLCANO_HIT_R = 24;
+
+        (function buildVolcanoes() {
+            function tryPlace(minSep) {
+                const pool = walkableCenters.slice();
+                for (let i = pool.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    const t = pool[i];
+                    pool[i] = pool[j];
+                    pool[j] = t;
+                }
+                for (let i = 0; i < pool.length && volcanoes.length < 5; i++) {
+                    const p = pool[i];
+                    let ok = true;
+                    for (let v = 0; v < volcanoes.length; v++) {
+                        const o = volcanoes[v];
+                        if (Math.hypot(p.x - o.x, p.y - o.y) < minSep) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if (ok) {
+                        volcanoes.push({
+                            x: p.x,
+                            y: p.y,
+                            homeX: p.x,
+                            homeY: p.y,
+                            r: VOLCANO_HIT_R,
+                            phase: Math.random() * Math.PI * 2,
+                            walkVx: 0,
+                            walkVy: 0,
+                        });
+                    }
+                }
+            }
+            tryPlace(78);
+            if (volcanoes.length < 5) tryPlace(48);
+            if (volcanoes.length < 5) tryPlace(32);
+        })();
+
+        const volcanoHitRects = volcanoes.map(v => ({
+            x: v.x - v.r,
+            y: v.y - v.r,
+            w: v.r * 2,
+            h: v.r * 2,
+        }));
+
+        function rebuildVolcanoHitRects() {
+            for (let i = 0; i < volcanoes.length; i++) {
+                const v = volcanoes[i];
+                const h = volcanoHitRects[i];
+                h.x = v.x - v.r;
+                h.y = v.y - v.r;
+                h.w = v.r * 2;
+                h.h = v.r * 2;
+            }
+        }
+
+        function startVolcanoesWalking() {
+            volcanoes.forEach(v => {
+                const sp = 1.1 + Math.random() * 0.9;
+                const ang = Math.random() * Math.PI * 2;
+                v.walkVx = Math.cos(ang) * sp;
+                v.walkVy = Math.sin(ang) * sp;
+            });
+        }
+
+        function updateWalkingVolcanoes() {
+            volcanoes.forEach(v => {
+                if (!v.walkVx && !v.walkVy) return;
+                v.phase += 0.1;
+                v.x += v.walkVx;
+                v.y += v.walkVy;
+                const pad = v.r + 10;
+                if (v.x < pad) {
+                    v.x = pad;
+                    v.walkVx *= -1;
+                }
+                if (v.x > canvas.width - pad) {
+                    v.x = canvas.width - pad;
+                    v.walkVx *= -1;
+                }
+                if (v.y < pad) {
+                    v.y = pad;
+                    v.walkVy *= -1;
+                }
+                if (v.y > canvas.height - pad) {
+                    v.y = canvas.height - pad;
+                    v.walkVy *= -1;
+                }
+            });
+        }
+
+        function triggerWinIfNeeded() {
+            if (score >= 100 && !gameWon) {
+                gameWon = true;
+                startVolcanoesWalking();
+            }
+        }
+
+        function restartPlay() {
+            gameWon = false;
+            score = 0;
+            document.getElementById('score').textContent = score;
+            const sp = getPlayerSpawn();
+            ball.x = sp.x;
+            ball.y = sp.y;
+            ball.velocityX = 0;
+            ball.velocityY = 0;
+            stars.length = 0;
+            for (let i = 0; i < 5; i++) {
+                createStar();
+            }
+            volcanoes.forEach(v => {
+                v.x = v.homeX;
+                v.y = v.homeY;
+                v.walkVx = 0;
+                v.walkVy = 0;
+            });
+            rebuildVolcanoHitRects();
+        }
+
+        function distToVolcanoEdge(px, py) {
+            let best = Infinity;
+            for (let i = 0; i < volcanoes.length; i++) {
+                const v = volcanoes[i];
+                const d = Math.hypot(px - v.x, py - v.y) - v.r;
+                if (d < best) best = d;
+            }
+            return best;
+        }
+
+        function getPlayerSpawn() {
+            const tx = canvas.width / 2;
+            const ty = canvas.height / 2;
+            const pad = 28;
+            let best = walkableCenters[0];
+            let bestD = Infinity;
+            for (let i = 0; i < walkableCenters.length; i++) {
+                const p = walkableCenters[i];
+                if (distToVolcanoEdge(p.x, p.y) < pad) continue;
+                const d = (p.x - tx) ** 2 + (p.y - ty) ** 2;
+                if (d < bestD) {
+                    bestD = d;
+                    best = p;
+                }
+            }
+            if (bestD === Infinity) {
+                for (let i = 0; i < walkableCenters.length; i++) {
+                    const p = walkableCenters[i];
+                    const d = (p.x - tx) ** 2 + (p.y - ty) ** 2;
+                    if (d < bestD) {
+                        bestD = d;
+                        best = p;
+                    }
+                }
+            }
+            return best;
+        }
+
+        const _spawn = getPlayerSpawn();
         const ball = {
-            x: canvas.width / 2,
-            y: canvas.height / 2,
+            x: _spawn.x,
+            y: _spawn.y,
             radius: 15,
             velocityX: 0,
             velocityY: 0,
@@ -88,9 +317,79 @@
             maxSpeed: 10
         };
 
-        const stars = [];
-        let score = 0;
-        let gameWon = false;
+        function resolveCircleFromRect(cx, cy, cr, vx, vy, rect) {
+            const nx = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+            const ny = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+            let dx = cx - nx;
+            let dy = cy - ny;
+            let d2 = dx * dx + dy * dy;
+            if (d2 >= cr * cr) return null;
+            if (d2 < 1e-6) {
+                const dl = cx - rect.x;
+                const dr = rect.x + rect.w - cx;
+                const dt = cy - rect.y;
+                const db = rect.y + rect.h - cy;
+                const m = Math.min(dl, dr, dt, db);
+                if (m === dl) {
+                    dx = -1;
+                    dy = 0;
+                } else if (m === dr) {
+                    dx = 1;
+                    dy = 0;
+                } else if (m === dt) {
+                    dx = 0;
+                    dy = -1;
+                } else {
+                    dx = 0;
+                    dy = 1;
+                }
+                d2 = 1;
+            }
+            const d = Math.sqrt(d2);
+            const nxn = dx / d;
+            const nyn = dy / d;
+            const overlap = cr - d;
+            return {
+                pushX: nxn * overlap,
+                pushY: nyn * overlap,
+                nx: nxn,
+                ny: nyn,
+                vx,
+                vy,
+            };
+        }
+
+        function resolveCircleAgainstRectList(star, rects, passes) {
+            const cr = 16;
+            for (let pass = 0; pass < passes; pass++) {
+                for (let i = 0; i < rects.length; i++) {
+                    const hit = resolveCircleFromRect(
+                        star.x,
+                        star.y,
+                        cr,
+                        star.velocityX,
+                        star.velocityY,
+                        rects[i]
+                    );
+                    if (!hit) continue;
+                    star.x += hit.pushX;
+                    star.y += hit.pushY;
+                    const vn = hit.vx * hit.nx + hit.vy * hit.ny;
+                    if (vn < 0) {
+                        star.velocityX -= 2 * vn * hit.nx;
+                        star.velocityY -= 2 * vn * hit.ny;
+                    }
+                }
+            }
+        }
+
+        function resolveCheetahAgainstBushes(star) {
+            resolveCircleAgainstRectList(star, bushRects, 5);
+        }
+
+        function resolveCheetahAgainstVolcanoes(star) {
+            resolveCircleAgainstRectList(star, volcanoHitRects, 4);
+        }
         
         // Load cheetah image
         const cheetahImage = new Image();
@@ -121,18 +420,7 @@
             keys[e.key.toUpperCase()] = true;
             if (e.key === ' ') {
                 if (gameWon) {
-                    // Restart game
-                    gameWon = false;
-                    score = 0;
-                    document.getElementById('score').textContent = score;
-                    ball.x = canvas.width / 2;
-                    ball.y = canvas.height / 2;
-                    ball.velocityX = 0;
-                    ball.velocityY = 0;
-                    stars.length = 0;
-                    for (let i = 0; i < 5; i++) {
-                        createStar();
-                    }
+                    restartPlay();
                 } else {
                     ball.velocityX = 0;
                     ball.velocityY = 0;
@@ -145,16 +433,26 @@
             keys[e.key.toUpperCase()] = false;
         });
 
-        // Create stars
+        // Cheetahs only inside maze corridors (floor tiles)
         function createStar() {
+            if (walkableCenters.length === 0) return;
+            let x;
+            let y;
+            for (let attempt = 0; attempt < 60; attempt++) {
+                const pick = walkableCenters[Math.floor(Math.random() * walkableCenters.length)];
+                x = pick.x;
+                y = pick.y;
+                if (distToVolcanoEdge(x, y) >= 20) break;
+            }
             const star = {
-                x: Math.random() * (canvas.width - 40) + 20,
-                y: Math.random() * (canvas.height - 40) + 20,
+                x,
+                y,
                 radius: 10,
                 collected: false,
                 velocityX: (Math.random() - 0.5) * 4,
                 velocityY: (Math.random() - 0.5) * 4,
-                speed: 2
+                speed: 2,
+                volcanoTouchMask: 0,
             };
             stars.push(star);
         }
@@ -213,28 +511,44 @@
                 ball.velocityY *= -0.8;
             }
 
+            const PLAYER_VOLCANO_PAD = 22;
+            for (let vi = 0; vi < volcanoes.length; vi++) {
+                const v = volcanoes[vi];
+                if (Math.hypot(ball.x - v.x, ball.y - v.y) < v.r + PLAYER_VOLCANO_PAD) {
+                    restartPlay();
+                    return;
+                }
+            }
+
             // Update stars
             stars.forEach(star => {
                 star.x += star.velocityX;
                 star.y += star.velocityY;
+                resolveCheetahAgainstBushes(star);
+                resolveCheetahAgainstVolcanoes(star);
+            });
 
-                // Star boundary collision
-                if (star.x - star.radius < 0) {
-                    star.x = star.radius;
-                    star.velocityX *= -1;
+            const CHEETAH_VOLCANO_OVERLAP = 16;
+            stars.forEach(star => {
+                let bits = 0;
+                for (let vi = 0; vi < volcanoes.length; vi++) {
+                    const v = volcanoes[vi];
+                    if (Math.hypot(star.x - v.x, star.y - v.y) < v.r + CHEETAH_VOLCANO_OVERLAP) {
+                        bits |= 1 << vi;
+                    }
                 }
-                if (star.x + star.radius > canvas.width) {
-                    star.x = canvas.width - star.radius;
-                    star.velocityX *= -1;
+                const prev = star.volcanoTouchMask | 0;
+                const entered = bits & ~prev;
+                if (entered) {
+                    for (let vi = 0; vi < volcanoes.length; vi++) {
+                        if (entered & (1 << vi)) {
+                            score += 10;
+                        }
+                    }
+                    document.getElementById('score').textContent = score;
+                    triggerWinIfNeeded();
                 }
-                if (star.y - star.radius < 0) {
-                    star.y = star.radius;
-                    star.velocityY *= -1;
-                }
-                if (star.y + star.radius > canvas.height) {
-                    star.y = canvas.height - star.radius;
-                    star.velocityY *= -1;
-                }
+                star.volcanoTouchMask = bits;
             });
 
             // Check star collision
@@ -246,9 +560,7 @@
                     stars.splice(index, 1);
                     score += 10;
                     document.getElementById('score').textContent = score;
-                    if (score >= 100) {
-                        gameWon = true;
-                    }
+                    triggerWinIfNeeded();
                     createStar();
                 }
             });
@@ -370,6 +682,119 @@
             ctx.fill();
         }
 
+        function drawMazeFloor() {
+            floorRects.forEach(f => {
+                const g = ctx.createLinearGradient(f.x, f.y, f.x, f.y + f.h);
+                g.addColorStop(0, '#87ceeb');
+                g.addColorStop(1, '#e0f6ff');
+                ctx.fillStyle = g;
+                ctx.fillRect(f.x, f.y, f.w, f.h);
+            });
+        }
+
+        function drawVolcanoes() {
+            volcanoes.forEach(v => {
+                v.phase += 0.07;
+                const bob = Math.sin(v.phase) * 1.5;
+                const baseY = v.y + 6;
+                const peakY = v.y - v.r * 1.15 + bob;
+                const walking = gameWon && (v.walkVx || v.walkVy);
+                const stride = walking ? Math.sin(v.phase * 4) * 10 : 0;
+                const legSpread = walking ? 10 + Math.abs(Math.sin(v.phase * 4)) * 4 : 0;
+
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+                ctx.beginPath();
+                ctx.ellipse(v.x, baseY + 10, v.r * 0.95, 9, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (walking) {
+                    ctx.strokeStyle = '#1a1a1a';
+                    ctx.lineWidth = 5;
+                    ctx.lineCap = 'round';
+                    ctx.beginPath();
+                    ctx.moveTo(v.x - 6, baseY + 10);
+                    ctx.lineTo(v.x - 10 - stride * 0.4, baseY + 26 + legSpread);
+                    ctx.stroke();
+                    ctx.beginPath();
+                    ctx.moveTo(v.x + 6, baseY + 10);
+                    ctx.lineTo(v.x + 10 + stride * 0.4, baseY + 26 + legSpread);
+                    ctx.stroke();
+                    ctx.fillStyle = '#333';
+                    ctx.beginPath();
+                    ctx.arc(v.x - 10 - stride * 0.4, baseY + 28 + legSpread, 4, 0, Math.PI * 2);
+                    ctx.arc(v.x + 10 + stride * 0.4, baseY + 28 + legSpread, 4, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = '#fff';
+                    ctx.beginPath();
+                    ctx.arc(v.x - 4, peakY - 2, 3, 0, Math.PI * 2);
+                    ctx.arc(v.x + 5, peakY - 2, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = '#000';
+                    ctx.beginPath();
+                    ctx.arc(v.x - 3.5, peakY - 2, 1, 0, Math.PI * 2);
+                    ctx.arc(v.x + 5.5, peakY - 2, 1, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                const coneGrad = ctx.createLinearGradient(v.x, peakY, v.x, baseY + 8);
+                coneGrad.addColorStop(0, '#5c4033');
+                coneGrad.addColorStop(0.5, '#4a3020');
+                coneGrad.addColorStop(1, '#2a1810');
+                ctx.fillStyle = coneGrad;
+                ctx.beginPath();
+                ctx.moveTo(v.x - v.r, baseY + 8);
+                ctx.lineTo(v.x + v.r, baseY + 8);
+                ctx.lineTo(v.x, peakY);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.fillStyle = '#1f120c';
+                ctx.beginPath();
+                ctx.moveTo(v.x, peakY);
+                ctx.lineTo(v.x + v.r, baseY + 8);
+                ctx.lineTo(v.x + v.r * 0.35, baseY + 2);
+                ctx.closePath();
+                ctx.fill();
+
+                const lavaPulse = 0.5 + 0.5 * Math.sin(v.phase * 2.2);
+                ctx.fillStyle = `rgba(255, ${60 + lavaPulse * 80}, 30, 0.95)`;
+                ctx.beginPath();
+                ctx.ellipse(v.x, peakY + v.r * 0.22, v.r * 0.38, v.r * 0.14, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = `rgba(255, 200, 80, ${0.35 + lavaPulse * 0.35})`;
+                ctx.beginPath();
+                ctx.ellipse(v.x, peakY + v.r * 0.2, v.r * 0.22, v.r * 0.08, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                for (let s = 0; s < 4; s++) {
+                    const a = v.phase * 1.4 + s * 1.57;
+                    ctx.fillStyle = `rgba(255, ${150 + s * 20}, 60, ${0.45 + 0.2 * Math.sin(v.phase * 3 + s)})`;
+                    ctx.beginPath();
+                    ctx.arc(v.x + Math.cos(a) * 10, peakY - 4 + Math.sin(a * 2.1) * 5, 2.2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+        }
+
+        function drawBushes() {
+            bushRects.forEach(b => {
+                const g = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
+                g.addColorStop(0, '#1a4d1a');
+                g.addColorStop(0.45, '#2d6a2d');
+                g.addColorStop(1, '#0d3d0d');
+                ctx.fillStyle = g;
+                ctx.fillRect(b.x, b.y, b.w, b.h);
+                ctx.strokeStyle = 'rgba(0, 40, 0, 0.35)';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+                ctx.fillStyle = 'rgba(80, 160, 80, 0.25)';
+                for (let i = 0; i < Math.max(2, Math.floor(b.w / 22)); i++) {
+                    const fx = b.x + 6 + (i * 19 + (b.y % 7)) % (Math.max(8, b.w - 12));
+                    ctx.fillRect(fx, b.y + 3, 4, b.h - 6);
+                }
+            });
+        }
+
         function drawStars() {
             stars.forEach(star => {
                 // Draw cheetah image or fallback
@@ -396,8 +821,7 @@
         }
 
         function drawWinningPage() {
-            // Dark overlay
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
             // Display ice cream image
@@ -426,6 +850,14 @@
 
             ctx.font = '20px Arial';
             ctx.fillText('Press SPACE to play again', canvas.width / 2, canvas.height / 2 + 200);
+
+            ctx.font = '18px Arial';
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.fillText('The volcanoes are alive!', canvas.width / 2, canvas.height / 2 + 240);
+
+            ctx.shadowBlur = 0;
+            ctx.shadowOffsetX = 0;
+            ctx.shadowOffsetY = 0;
         }
 
         // Game loop
@@ -436,10 +868,18 @@
 
             if (!gameWon) {
                 update();
+                drawMazeFloor();
+                drawBushes();
+                drawVolcanoes();
                 drawStars();
                 drawBall();
             } else {
+                updateWalkingVolcanoes();
+                drawMazeFloor();
+                drawBushes();
+                drawStars();
                 drawWinningPage();
+                drawVolcanoes();
             }
 
             requestAnimationFrame(gameLoop);
